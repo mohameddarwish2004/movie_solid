@@ -2,17 +2,18 @@
 using Microsoft.EntityFrameworkCore;
 using Movie_Project.DataAccess;
 using Movie_Project.Models;
+using Movie_Project.Repositories;
 
 namespace Movie_Project.Controllers
 {
     public class CinemaController : Controller
     {
-        private ApplicationDbContext Db = new();
+        private Repository<Cinema> _cinemaRepository = new();
 
-        public IActionResult Index()
+       public async Task<IActionResult> Index(CancellationToken cancellationToken)
         {
-            var Cinema = Db.Cinemas.AsNoTracking().AsQueryable();
-            return View(Cinema.AsEnumerable());
+            var cinemas = await _cinemaRepository.GetAsync(tracked: false, cancellationToken: cancellationToken);
+            return View(cinemas);
         }
         [HttpGet]
         public IActionResult New()
@@ -20,84 +21,74 @@ namespace Movie_Project.Controllers
             return View();
         }
         [HttpPost]
-        public IActionResult New(Cinema Cinema, IFormFile img)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> New(Cinema cinema, IFormFile? img, CancellationToken cancellationToken)
         {
+           
+
             if (img is not null && img.Length > 0)
             {
-                var imgName = Guid.NewGuid().ToString() + Path.GetExtension(img.FileName);
-                var imgPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot//assets//TaskImages", imgName);
+                var imgName = $"{Guid.NewGuid()}{Path.GetExtension(img.FileName)}";
+                var imgPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "assets", "TaskImages", imgName);
 
+                using var stream = System.IO.File.Create(imgPath);
+                await img.CopyToAsync(stream, cancellationToken);
 
-                using (var stream = System.IO.File.Create(imgPath))
-                {
-                    img.CopyTo(stream);
-
-                }
-
-                Cinema.MainImage = imgName;
+                cinema.MainImage = imgName;
             }
 
+            await _cinemaRepository.createAsync(cinema, cancellationToken);
+            _cinemaRepository.commit();
 
-            Db.Cinemas.Add(Cinema);
-            Db.SaveChanges();
             return RedirectToAction(nameof(Index));
         }
         [HttpGet]
-        public IActionResult Edit(int id)
+        public async Task<IActionResult> Edit(int id, CancellationToken cancellationToken)
         {
-            var Cinema = Db.Cinemas.Find(id);
-            if (Cinema == null)
-            {
+            var cinema = await _cinemaRepository.GetOne(c => c.Id == id, cancellationToken: cancellationToken);
+            if (cinema == null)
                 return NotFound();
-            }
 
-            return View(Cinema);
+            return View(cinema);
         }
         [HttpPost]
-        public IActionResult Edit(Cinema Cinema, IFormFile img)
+        public async Task<IActionResult> Edit(Cinema cinema, IFormFile? img, CancellationToken cancellationToken)
         {
-            var cinemaInDB = Db.Cinemas.AsNoTracking().FirstOrDefault(e => e.Id == Cinema.Id);
-            if (img is not null)
+           
+
+            var cinemaInDb = await _cinemaRepository.GetOne(c => c.Id == cinema.Id, tracked: false, cancellationToken: cancellationToken);
+            if (cinemaInDb == null)
+                return NotFound();
+
+            if (img is not null && img.Length > 0)
             {
-                if (img.Length > 0)
-                {
-                    var imgName = Guid.NewGuid().ToString() + Path.GetExtension(img.FileName);
-                    var imgPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot//assets//TaskImages", imgName);
+                var imgName = $"{Guid.NewGuid()}{Path.GetExtension(img.FileName)}";
+                var imgPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "assets", "TaskImages", imgName);
 
+                using var stream = System.IO.File.Create(imgPath);
+                await img.CopyToAsync(stream, cancellationToken);
 
-                    using (var stream = System.IO.File.Create(imgPath))
-                    {
-                        img.CopyTo(stream);
-
-                    }
-
-                    Cinema.MainImage = imgName;
-                }
-
+                cinema.MainImage = imgName;
             }
             else
             {
-                Cinema.MainImage = cinemaInDB.MainImage;
-
+                cinema.MainImage = cinemaInDb.MainImage;
             }
 
-
-            Db.Cinemas.Update(Cinema);
-            Db.SaveChanges();
+            _cinemaRepository.update(cinema);
+            _cinemaRepository.commit();
 
             return RedirectToAction(nameof(Index));
         }
 
-        public IActionResult Delete(int id)
+        public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
         {
-            var Cinema = Db.Cinemas.Find(id);
-            if (Cinema == null)
-            {
+            var cinema = await _cinemaRepository.GetOne(c => c.Id == id, cancellationToken: cancellationToken);
+            if (cinema == null)
                 return NotFound();
-            }
 
-            Db.Cinemas.Remove(Cinema);
-            Db.SaveChanges();
+            _cinemaRepository.delete(cinema);
+            _cinemaRepository.commit();
 
             return RedirectToAction(nameof(Index));
         }

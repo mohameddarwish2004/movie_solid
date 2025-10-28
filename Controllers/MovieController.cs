@@ -1,122 +1,121 @@
 ﻿using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Movie_Project.DataAccess;
+using Microsoft.AspNetCore.Mvc.Rendering;
 using Movie_Project.Models;
+using Movie_Project.Repositories;
 
 namespace Movie_Project.Controllers
 {
     public class MovieController : Controller
     {
-            private ApplicationDbContext Db = new();
+        private  Repository<Movie> _movieRepo = new();
+        private  Repository<Category> _categoryRepo = new();
+        private  Repository<Cinema> _cinemaRepo = new();
 
-        public IActionResult Index()
+        public async Task<IActionResult> Index(CancellationToken cancellationToken)
         {
-            var movies = Db.Movies
-                .Include(m => m.Category)
-                .Include(m => m.Cinema)
-                .AsNoTracking()
-                .ToList();
+            var movies = await _movieRepo.GetAsync(tracked: false, cancellationToken: cancellationToken);
+            var categories = await _categoryRepo.GetAsync(tracked: false, cancellationToken: cancellationToken);
+            var cinemas = await _cinemaRepo.GetAsync(tracked: false, cancellationToken: cancellationToken);
+
+            foreach (var movie in movies)
+            {
+                movie.Category = categories.FirstOrDefault(c => c.Id == movie.CategoryId);
+                movie.Cinema = cinemas.FirstOrDefault(c => c.Id == movie.CinemaId);
+            }
 
             return View(movies);
         }
+
         [HttpGet]
-        public IActionResult New()
+        public async Task<IActionResult> New(CancellationToken cancellationToken)
         {
-            ViewBag.Categories = Db.Categories.ToList();
-            ViewBag.Cinemas = Db.Cinemas.ToList();
+            ViewBag.Categories = await _categoryRepo.GetAsync(tracked: false, cancellationToken: cancellationToken);
+            ViewBag.Cinemas = await _cinemaRepo.GetAsync(tracked: false, cancellationToken: cancellationToken);
             return View();
         }
+
         [HttpPost]
-        public IActionResult New(Movie Movie, IFormFile img)
+        public async Task<IActionResult> New(Movie movie, IFormFile img, CancellationToken cancellationToken)
         {
             if (img != null && img.Length > 0)
             {
-                // Ensure directory exists
                 var folderPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "assets", "TaskImages");
                 if (!Directory.Exists(folderPath))
-                {
                     Directory.CreateDirectory(folderPath);
-                }
 
-                // Build file name and path safely
                 var imgName = Guid.NewGuid() + Path.GetExtension(img.FileName);
                 var imgPath = Path.Combine(folderPath, imgName);
 
-                // Save file
                 using (var stream = new FileStream(imgPath, FileMode.Create))
                 {
-                    img.CopyTo(stream);
+                    await img.CopyToAsync(stream);
                 }
 
-                Movie.MainImage = imgName;
+                movie.MainImage = imgName;
             }
 
-            Db.Movies.Add(Movie);
-            Db.SaveChanges();
+            await _movieRepo.createAsync(movie, cancellationToken);
+            _movieRepo.commit();
 
             return RedirectToAction(nameof(Index));
         }
 
         [HttpGet]
-        public IActionResult Edit(int id)
+        public async Task<IActionResult> Edit(int id, CancellationToken cancellationToken)
         {
-            var movie = Db.Movies.Find(id);
+            var movie = await _movieRepo.GetOne(m => m.Id == id, tracked: true, cancellationToken: cancellationToken);
             if (movie == null)
                 return NotFound();
 
-            ViewBag.Categories = Db.Categories.ToList();
-            ViewBag.Cinemas = Db.Cinemas.ToList();
-
+            ViewBag.Categories = await _categoryRepo.GetAsync(tracked: false, cancellationToken: cancellationToken);
+            ViewBag.Cinemas = await _cinemaRepo.GetAsync(tracked: false, cancellationToken: cancellationToken);
             return View(movie);
         }
 
         [HttpPost]
-            public IActionResult Edit(Movie Movie, IFormFile MainImage )
+        public async Task<IActionResult> Edit(Movie movie, IFormFile img, CancellationToken cancellationToken)
+        {
+            var existing = await _movieRepo.GetOne(m => m.Id == movie.Id, tracked: false, cancellationToken: cancellationToken);
+            if (existing == null)
+                return NotFound();
+
+            if (img != null && img.Length > 0)
             {
-                var movieInDB = Db.Movies.AsNoTracking().FirstOrDefault(e => e.Id == Movie.Id);
-                if (MainImage is not null)
+                var folderPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "assets", "TaskImages");
+                if (!Directory.Exists(folderPath))
+                    Directory.CreateDirectory(folderPath);
+
+                var imgName = Guid.NewGuid() + Path.GetExtension(img.FileName);
+                var imgPath = Path.Combine(folderPath, imgName);
+
+                using (var stream = new FileStream(imgPath, FileMode.Create))
                 {
-                    if (MainImage.Length > 0)
-                    {
-                        var imgName = Guid.NewGuid().ToString() + Path.GetExtension(MainImage.FileName);
-                        var imgPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot//assets//TaskImages", imgName);
-
-
-                        using (var stream = System.IO.File.Create(imgPath))
-                        {
-                        MainImage.CopyTo(stream);
-
-                        }
-
-                        Movie.MainImage = imgName;
-                    }
-
-                }
-                else
-                {
-                    Movie.MainImage = movieInDB.MainImage;
-
+                    await img.CopyToAsync(stream);
                 }
 
-
-                Db.Movies.Update(Movie);
-                Db.SaveChanges();
-
-                return RedirectToAction(nameof(Index));
+                movie.MainImage = imgName;
+            }
+            else
+            {
+                movie.MainImage = existing.MainImage;
             }
 
-            public IActionResult Delete(int id)
-            {
-                var Movie = Db.Movies.Find(id);
-                if (Movie == null)
-                {
-                    return NotFound();
-                }
+            _movieRepo.update(movie);
+            _movieRepo.commit();
 
-                Db.Movies.Remove(Movie);
-                Db.SaveChanges();
+            return RedirectToAction(nameof(Index));
+        }
 
-                return RedirectToAction(nameof(Index));
-            }
+        public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
+        {
+            var movie = await _movieRepo.GetOne(m => m.Id == id, cancellationToken: cancellationToken);
+            if (movie == null)
+                return NotFound();
+
+            _movieRepo.delete(movie);
+            _movieRepo.commit();
+
+            return RedirectToAction(nameof(Index));
         }
     }
+}

@@ -1,60 +1,74 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Movie_Project.DataAccess;
 using Movie_Project.Models;
+using Movie_Project.Repositories;
+using System.Threading.Tasks;
 
 namespace Movie_Project.Controllers
 {
     public class CategoryController : Controller
     {
-        private ApplicationDbContext Db = new();
+        private  Repository<Category> _categoryRepository = new();
 
-        public IActionResult Index()
+
+        public async Task<IActionResult> Index(CancellationToken cancellationToken)
         {
-            var category = Db.Categories.AsEnumerable();
-            return View(category.AsEnumerable());
+            var categories = await _categoryRepository.GetAsync(tracked: false, cancellationToken: cancellationToken);
+            return View(categories);
         }
+
+      
         [HttpGet]
         public IActionResult New()
         {
             return View();
         }
+
         [HttpPost]
-        public IActionResult New(Category category)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> New(Category category, CancellationToken cancellationToken)
         {
-            Db.Categories.Add(category);
-            Db.SaveChanges();
+            if (!ModelState.IsValid)
+                return View(category);
+
+            await _categoryRepository.createAsync(category, cancellationToken);
+            _categoryRepository.commit();
+
             return RedirectToAction(nameof(Index));
         }
+
         [HttpGet]
-        public IActionResult Edit(int id)
+        public async Task<IActionResult> Edit(int id, CancellationToken cancellationToken)
         {
-            var category = Db.Categories.Find(id);
+            var category = await _categoryRepository.GetOne(c => c.Id == id, cancellationToken: cancellationToken);
             if (category == null)
-            {
                 return NotFound();
-            }
 
             return View(category);
         }
+
+        
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public IActionResult Edit(Category category)
         {
-            Db.Categories.Update(category);
-            Db.SaveChanges();
+            if (!ModelState.IsValid)
+                return View(category);
+
+            _categoryRepository.update(category);
+            _categoryRepository.commit();
 
             return RedirectToAction(nameof(Index));
         }
 
-        public IActionResult Delete(int id)
+        public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
         {
-            var category = Db.Categories.Find(id);
+            var category = await _categoryRepository.GetOne(c => c.Id == id, cancellationToken: cancellationToken);
             if (category == null)
-            {
                 return NotFound();
-            }
 
-            Db.Categories.Remove(category);
-            Db.SaveChanges();
+            _categoryRepository.delete(category);
+            _categoryRepository.commit();
 
             return RedirectToAction(nameof(Index));
         }
